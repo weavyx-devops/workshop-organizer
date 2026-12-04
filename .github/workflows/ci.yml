@@ -96,6 +96,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # Empreinte de l'image poussée, transmise au job release pour la taguer
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       # Récupération du code du dépôt
       - name: Checkout
@@ -130,6 +133,7 @@ jobs:
 
       # Construction de l'image avec le cache GitHub Actions ; poussée seulement depuis main
       - name: Build and push image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -138,3 +142,49 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Job de release : sur push vers main, après le build, semantic-release calcule
+  # la version depuis les Conventional Commits, met à jour le fichier de version,
+  # crée le tag et la release GitHub, et ajoute le tag de version à l'image
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # contents: write pour le tag, la release et le commit de version ;
+    # packages: write pour ajouter le tag de version à l'image sur ghcr.io
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      # Historique complet et tags, nécessaires au calcul de la version
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Nom de l'image en minuscules (les expressions GitHub ne le permettent pas)
+      - name: Set image name
+        shell: bash
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      # Node 24 pour exécuter semantic-release
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # Connexion à ghcr.io pour ajouter le tag de version à l'image
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # semantic-release et ses plugins aux versions exactes, sans toucher package.json
+      - name: Run semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_DIGEST: ${{ needs.build.outputs.digest }}
+        run: npx --yes -p semantic-release@25.0.9 -p @semantic-release/git@11.0.1 -p @semantic-release/exec@7.1.0 semantic-release
