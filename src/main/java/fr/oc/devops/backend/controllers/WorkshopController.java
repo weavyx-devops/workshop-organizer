@@ -6,6 +6,7 @@ import fr.oc.devops.backend.models.Workshop;
 import fr.oc.devops.backend.services.WorkshopService;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -25,7 +26,7 @@ public class WorkshopController implements WorkshopsApi {
 
         Workshop result = service.create(mapper.map(newWorkshop, Workshop.class));
 
-        return ResponseEntity.ok(result);
+        return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
     @Override

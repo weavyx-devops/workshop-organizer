@@ -6,6 +6,7 @@ import fr.oc.devops.backend.models.Notion;
 import fr.oc.devops.backend.services.NotionService;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -25,7 +26,7 @@ public class NotionController implements NotionsApi {
 
         Notion result = service.create(mapper.map(newNotion, Notion.class));
 
-        return ResponseEntity.ok(result);
+        return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
     @Override
