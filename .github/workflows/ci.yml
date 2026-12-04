@@ -1,0 +1,87 @@
+# Workflow CI : exécute les tests unitaires (Gradle ou npm) via run-tests.sh
+# et publie le rapport JUnit dans le run.
+name: CI
+
+# Déclenchement : push sur main, pull request vers main, lancement manuel
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Permissions minimales du jeton GITHUB_TOKEN pour tout le workflow
+permissions:
+  contents: read
+
+jobs:
+  # Job de test commun aux deux projets, adapté par conditions sur le type détecté
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # checks: write exigé par action-junit-report pour créer le check run
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      # Récupération du code du dépôt
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Détection du type de projet, même règle que run-tests.sh
+      - name: Detect project type
+        id: detect
+        shell: bash
+        run: |
+          if [ -f build.gradle ]; then
+            echo "type=gradle" >> "$GITHUB_OUTPUT"
+            echo "Type de projet détecté : gradle"
+          elif [ -f package.json ]; then
+            echo "type=npm" >> "$GITHUB_OUTPUT"
+            echo "Type de projet détecté : npm"
+          else
+            echo "Type de projet inconnu : ni build.gradle ni package.json" >&2
+            exit 1
+          fi
+
+      # Gradle : Java 21 (Temurin) avec cache des dépendances Gradle
+      - name: Set up Java
+        if: steps.detect.outputs.type == 'gradle'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # npm : Node 24 avec cache npm
+      - name: Set up Node
+        if: steps.detect.outputs.type == 'npm'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      # npm : installation des dépendances à partir de package-lock.json
+      - name: Install npm dependencies
+        if: steps.detect.outputs.type == 'npm'
+        run: npm ci
+
+      # Exécution des tests par le script unifié
+      - name: Run tests
+        run: ./run-tests.sh
+
+      # Publication du rapport JUnit (check run et résumé du job), même en cas d'échec
+      - name: Publish test report
+        if: always()
+        uses: mikepenz/action-junit-report@v6
+        with:
+          report_paths: 'test-results/*.xml'
+          job_summary: true
+
+      # Conservation des rapports JUnit XML comme artefact du run
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: test-results/
